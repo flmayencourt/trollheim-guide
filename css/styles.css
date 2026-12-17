@@ -1,0 +1,45 @@
+/* Variables de thème complémentaires à Tailwind */
+:root {
+  color-scheme: light;
+}
+.dark {
+  color-scheme: dark;
+}
+
+/* Scrollbar discrète */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.4);
+  border-radius: 9999px;
+}
+.dark ::-webkit-scrollbar-thumb {
+  background: rgba(71, 85, 105, 0.6);
+}
+
+/* Animations légères */
+.fade-in {
+  animation: fadeIn 0.2s ease-out;
+}
+@keyframes fadeIn {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* Rendu Markdown simple dans les réponses */
+.md-content p { margin-bottom: 0.5rem; }
+.md-content p:last-child { margin-bottom: 0; }
+.md-content ul { list-style: disc; margin-left: 1.25rem; margin-bottom: 0.5rem; }
+.md-content ol { list-style: decimal; margin-left: 1.25rem; margin-bottom: 0.5rem; }
+.md-content code {
+  background: rgba(148, 163, 184, 0.2);
+  padding: 0.1rem 0.35rem;
+  border-radius: 0.25rem;
+  font-size: 0.875em;
+}
+.md-content strong { font-weight: 600; }
