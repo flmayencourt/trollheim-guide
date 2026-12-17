@@ -57,16 +57,6 @@ async function addItem(storeName, item) {
   });
 }
 
-async function putItem(storeName, item) {
-  const db = await openDB();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(storeName, 'readwrite');
-    const req = tx.objectStore(storeName).put(item);
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
-  });
-}
-
 async function deleteItem(storeName, id) {
   const db = await openDB();
   return new Promise((resolve, reject) => {

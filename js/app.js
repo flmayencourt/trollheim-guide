@@ -5,7 +5,7 @@ import { initTheme, toggleTheme } from './utils.js';
 import { renderChat } from './ui/chat.js';
 import { renderMap } from './ui/map.js';
 import { renderCraft } from './ui/craft.js';
-import { renderPatches, runUpdateCheck } from './ui/patches.js';
+import { renderPatches } from './ui/patches.js';
 import { renderSettings } from './ui/settings.js';
 
 const VIEWS = {
@@ -53,16 +53,12 @@ document.addEventListener('DOMContentLoaded', async () => {
     updateThemeButton();
   });
 
-  document.getElementById('header-update-btn').addEventListener('click', async (e) => {
-    const btn = e.currentTarget;
-    btn.disabled = true;
-    const oldText = btn.textContent;
-    btn.textContent = 'Vérification...';
-    await runUpdateCheck(() => {
-      btn.disabled = false;
-      btn.textContent = oldText;
-      if (currentTab === 'patches') switchTab('patches');
-    });
+  document.getElementById('header-update-btn').addEventListener('click', () => {
+    switchTab('patches');
+    setTimeout(() => {
+      const el = document.getElementById('patch-notes-input');
+      if (el) el.focus();
+    }, 50);
   });
 
   if ('serviceWorker' in navigator) {

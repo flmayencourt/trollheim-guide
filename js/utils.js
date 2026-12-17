@@ -76,10 +76,6 @@ export function showToast(message, type = 'info') {
 
 /**
  * Compresse une image importée via <canvas> avant stockage dans IndexedDB
- * @param {File} file
- * @param {number} maxWidth
- * @param {number} quality
- * @returns {Promise<{dataUrl: string, base64: string, mimeType: string}>}
  */
 export function compressImage(file, maxWidth = 1280, quality = 0.8) {
   return new Promise((resolve, reject) => {

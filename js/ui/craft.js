@@ -15,7 +15,6 @@ function setCheckedState(state) {
 export async function renderCraft(container) {
   const kb = await getKnowledgeBase();
   const recipes = kb.filter((k) => k.category === 'recette' && Array.isArray(k.ingredients) && k.ingredients.length > 0);
-  const checked = getCheckedState();
 
   container.innerHTML = `
     <div class="max-w-4xl mx-auto flex flex-col gap-5 fade-in pb-6">

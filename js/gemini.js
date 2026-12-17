@@ -1,6 +1,6 @@
-// Client API Gemini : Chat auto-apprenant, Vérification de MAJ (Google Search Grounding), Analyse visuelle de carte, Détection dynamique des modèles
+// Client API Gemini : Chat auto-apprenant, Analyse de notes de patch (sans googleSearch), Analyse visuelle de carte, Détection dynamique des modèles
 
-const DEFAULT_MODEL = 'gemini-2.0-flash';
+const DEFAULT_MODEL = 'gemini-3.5-flash-lite';
 
 export function getApiKey() {
   return localStorage.getItem('tg_gemini_api_key') || '';
@@ -39,7 +39,7 @@ export async function listAvailableModels(apiKeyOverride = null) {
     .sort((a, b) => a.localeCompare(b));
 }
 
-async function callGemini({ contents, systemInstruction, generationConfig = {}, tools = null }) {
+async function callGemini({ contents, systemInstruction, generationConfig = {} }) {
   const apiKey = getApiKey();
   if (!apiKey) {
     throw new Error('Clé API Gemini manquante. Ajoute-la dans l’onglet Paramètres.');
@@ -50,9 +50,6 @@ async function callGemini({ contents, systemInstruction, generationConfig = {}, 
   const body = { contents, generationConfig };
   if (systemInstruction) {
     body.systemInstruction = { parts: [{ text: systemInstruction }] };
-  }
-  if (tools) {
-    body.tools = tools;
   }
 
   const res = await fetch(url, {
@@ -133,16 +130,19 @@ ${question}`;
 }
 
 /**
- * Vérifie sur le web si une mise à jour de Trollheim Gnomes est sortie (avec Google Search Grounding)
+ * Analyse des notes de patch collées par l'utilisateur (sans outil googleSearch pour rester compatible avec le niveau gratuit)
  * et retourne un résumé ciblé sur les intérêts du joueur + mises à jour pour knowledge_base.
  */
-export async function checkForUpdates({ lastKnownVersion, questionsHistory, knowledgeBase }) {
+export async function analyzePatchNotes({ rawNotes, lastKnownVersion, questionsHistory, knowledgeBase }) {
   const recentTags = [...new Set(questionsHistory.flatMap((q) => q.tags || []))].slice(0, 15).join(', ') || 'collecte, craft, exploration';
   const recentQuestions = questionsHistory.slice(0, 10).map((q) => `- ${q.question}`).join('\n') || '(Aucune question récente)';
   const kbTopics = knowledgeBase.slice(0, 25).map((k) => k.topic).join(', ') || '(Aucune fiche)';
 
-  const prompt = `Recherche les dernières mises à jour, notes de patch ou annonces récentes pour le jeu "Trollheim Gnomes" (en phase de test / playtest / early access).
+  const prompt = `Analyse les notes de mise à jour (patch notes) suivantes pour le jeu "Trollheim Gnomes" (en phase de test / playtest / early access).
 Dernière version connue localement : ${lastKnownVersion || 'Aucune'}.
+
+Notes de patch fournies par le joueur :
+${rawNotes}
 
 Centres d'intérêt et historique récent du joueur :
 Tags suivis : ${recentTags}
@@ -152,12 +152,11 @@ Fiches en base locale : ${kbTopics}
 
 Réponds STRICTEMENT en JSON valide (sans markdown autour) avec cette structure :
 {
-  "has_update": true ou false,
-  "version": "Numéro ou date de version détectée (ex: 0.4.2 ou Dec 2026)",
+  "has_update": true,
+  "version": "Numéro ou date de version extraite des notes (ex: 0.4.2 ou Déc 2026)",
   "summary_recipes": "Points importants sur les recettes et l'équilibrage de craft (ou 'Rien de notable')",
   "summary_resources": "Points importants sur la collecte et les ressources (ou 'Rien de notable')",
   "summary_world": "Points importants sur l'exploration, les biomes et la génération de carte (ou 'Rien de notable')",
-  "raw_notes": "Résumé factuel des notes de patch trouvées",
   "knowledge_updates": [
     {
       "topic": "Nom unique de la fiche à créer/mettre à jour",
@@ -170,9 +169,9 @@ Réponds STRICTEMENT en JSON valide (sans markdown autour) avec cette structure 
 
   const { text } = await callGemini({
     contents: [{ role: 'user', parts: [{ text: prompt }] }],
-    tools: [{ googleSearch: {} }],
     generationConfig: {
-      temperature: 0.2
+      temperature: 0.2,
+      responseMimeType: 'application/json'
     }
   });
 
