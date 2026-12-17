@@ -1,16 +1,28 @@
-// Onglet Base & Paramètres (clé API Gemini, détection dynamique des modèles, thème, export/import JSON, lecture knowledge_base)
+// Onglet Base & Paramètres (clé API Gemini, détection dynamique des modèles, thème, export/import JSON, lecture knowledge_base, logs API)
 
 import { getKnowledgeBase, deleteKnowledge, exportDatabase, importDatabase, clearAllStores } from '../db.js';
-import { getApiKey, setApiKey, getModel, setModel, listAvailableModels } from '../gemini.js';
+import { getApiKey, setApiKey, getModel, setModel, listAvailableModels, getApiLogs, clearApiLogs } from '../gemini.js';
 import { toggleTheme, formatDate, escapeHtml, CATEGORY_LABELS, showToast } from '../utils.js';
+
+function statusBadgeClass(status) {
+  if (status === 200 || status === '200') {
+    return 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30';
+  }
+  if (status === 429 || status === '429' || status === 503 || status === '503') {
+    return 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/30';
+  }
+  return 'bg-rose-500/15 text-rose-600 dark:text-rose-400 border-rose-500/30';
+}
 
 export async function renderSettings(container) {
   const kb = await getKnowledgeBase();
+  const logs = getApiLogs();
   const isDark = document.documentElement.classList.contains('dark');
   const currentModel = getModel();
 
   container.innerHTML = `
     <div class="max-w-4xl mx-auto flex flex-col gap-5 fade-in pb-6">
+      <!-- Configuration Gemini -->
       <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 shadow-sm flex flex-col gap-4">
         <h2 class="text-base font-semibold">Configuration Gemini</h2>
         <form id="api-form" class="grid md:grid-cols-3 gap-3 items-end">
@@ -46,6 +58,7 @@ export async function renderSettings(container) {
         </p>
       </div>
 
+      <!-- Sauvegarde locale -->
       <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 shadow-sm flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 class="text-base font-semibold">Sauvegarde locale (IndexedDB)</h2>
@@ -61,6 +74,39 @@ export async function renderSettings(container) {
         </div>
       </div>
 
+      <!-- Journal des Logs API -->
+      <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 shadow-sm">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <div>
+            <h2 class="text-base font-semibold">Journal des logs API (${logs.length}/50)</h2>
+            <p class="text-xs text-slate-500 dark:text-slate-400">Historique des 50 dernières requêtes Gemini (la clé API est automatiquement masquée).</p>
+          </div>
+          <div class="flex gap-2">
+            <button id="copy-logs-btn" class="text-xs px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800">Copier les logs</button>
+            <button id="clear-logs-btn" class="text-xs px-3 py-1.5 rounded-lg border border-rose-500/40 text-rose-500 hover:bg-rose-500/10">Vider les logs</button>
+          </div>
+        </div>
+        <div class="flex flex-col gap-2 max-h-80 overflow-y-auto pr-1">
+          ${logs.length === 0
+            ? `<p class="text-sm text-slate-500 py-4 text-center">Aucune requête enregistrée pour le moment.</p>`
+            : logs.map((l) => `
+              <div class="p-2.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/40 text-xs">
+                <div class="flex flex-wrap items-center justify-between gap-2 mb-1">
+                  <div class="flex flex-wrap items-center gap-1.5">
+                    <span class="px-1.5 py-0.5 rounded border font-semibold ${statusBadgeClass(l.status)}">${escapeHtml(String(l.status))}</span>
+                    <span class="font-medium text-slate-800 dark:text-slate-200">${escapeHtml(l.action)}</span>
+                    <span class="text-slate-400">• ${escapeHtml(l.model)}</span>
+                    <span class="text-slate-400">• ${escapeHtml(String(l.duration_ms))} ms</span>
+                  </div>
+                  <span class="text-[10px] text-slate-400">${formatDate(l.timestamp)}</span>
+                </div>
+                <pre class="text-[11px] text-slate-600 dark:text-slate-300 whitespace-pre-wrap break-words font-mono">${escapeHtml(l.details)}</pre>
+              </div>
+            `).join('')}
+        </div>
+      </div>
+
+      <!-- Base de connaissances -->
       <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 shadow-sm">
         <h2 class="text-base font-semibold mb-1">Base de connaissances apprise (${kb.length} fiches)</h2>
         <p class="text-xs text-slate-500 dark:text-slate-400 mb-4">Lecture seule — alimentée automatiquement par Gemini. Tu peux supprimer une fiche erronée.</p>
@@ -132,6 +178,26 @@ export async function renderSettings(container) {
 
   container.querySelector('#theme-toggle-settings').addEventListener('click', () => {
     toggleTheme();
+    renderSettings(container);
+  });
+
+  container.querySelector('#copy-logs-btn').addEventListener('click', async () => {
+    const currentLogs = getApiLogs();
+    if (currentLogs.length === 0) {
+      showToast('Aucun log à copier.', 'info');
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(JSON.stringify(currentLogs, null, 2));
+      showToast('Logs copiés dans le presse-papiers !', 'success');
+    } catch {
+      showToast('Impossible de copier automatiquement.', 'error');
+    }
+  });
+
+  container.querySelector('#clear-logs-btn').addEventListener('click', () => {
+    clearApiLogs();
+    showToast('Logs API vidés.', 'info');
     renderSettings(container);
   });
 

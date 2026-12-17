@@ -1,6 +1,8 @@
-// Client API Gemini : Chat auto-apprenant, Analyse de notes de patch (sans googleSearch), Analyse visuelle de carte, Détection dynamique des modèles
+// Client API Gemini : Chat auto-apprenant, Analyse de notes de patch (sans googleSearch), Analyse visuelle de carte, Détection dynamique des modèles + Logs API locaux
 
 const DEFAULT_MODEL = 'gemini-3.5-flash-lite';
+const LOGS_KEY = 'tg_api_logs';
+const MAX_LOGS = 50;
 
 export function getApiKey() {
   return localStorage.getItem('tg_gemini_api_key') || '';
@@ -18,6 +20,42 @@ export function setModel(model) {
   localStorage.setItem('tg_gemini_model', model || DEFAULT_MODEL);
 }
 
+// --- Journal des Logs API (circulaire, max 50 entrées, clé API masquée) ---
+function maskSecret(text) {
+  const key = getApiKey();
+  let safe = String(text || '');
+  if (key && key.length > 6) {
+    safe = safe.split(key).join('***API_KEY***');
+  }
+  return safe;
+}
+
+export function getApiLogs() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(LOGS_KEY) || '[]');
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export function clearApiLogs() {
+  localStorage.removeItem(LOGS_KEY);
+}
+
+function addApiLog({ action, model, status, duration_ms, details }) {
+  const logs = getApiLogs();
+  logs.unshift({
+    timestamp: new Date().toISOString(),
+    action,
+    model,
+    status,
+    duration_ms,
+    details: maskSecret(details).slice(0, 600)
+  });
+  localStorage.setItem(LOGS_KEY, JSON.stringify(logs.slice(0, MAX_LOGS)));
+}
+
 /**
  * Récupère dynamiquement la liste des modèles compatibles generateContent pour la clé API renseignée
  */
@@ -27,21 +65,35 @@ export async function listAvailableModels(apiKeyOverride = null) {
     throw new Error('Clé API Gemini manquante.');
   }
   const url = `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`;
-  const res = await fetch(url);
-  if (!res.ok) {
-    const errText = await res.text();
-    throw new Error(`Impossible de lister les modèles (${res.status}) : ${errText.slice(0, 160)}`);
+  const start = performance.now();
+  try {
+    const res = await fetch(url);
+    const duration_ms = Math.round(performance.now() - start);
+    if (!res.ok) {
+      const errText = await res.text();
+      addApiLog({ action: 'Liste Modèles', model: '-', status: res.status, duration_ms, details: errText });
+      throw new Error(`Impossible de lister les modèles (${res.status}) : ${errText.slice(0, 160)}`);
+    }
+    const data = await res.json();
+    const models = (data.models || [])
+      .filter((m) => (m.supportedGenerationMethods || []).includes('generateContent'))
+      .map((m) => m.name.replace(/^models\//, ''))
+      .sort((a, b) => a.localeCompare(b));
+    addApiLog({ action: 'Liste Modèles', model: '-', status: res.status, duration_ms, details: `${models.length} modèles compatibles trouvés.` });
+    return models;
+  } catch (err) {
+    const duration_ms = Math.round(performance.now() - start);
+    if (!String(err.message).includes('Impossible de lister')) {
+      addApiLog({ action: 'Liste Modèles', model: '-', status: 'ERROR', duration_ms, details: err.message });
+    }
+    throw err;
   }
-  const data = await res.json();
-  return (data.models || [])
-    .filter((m) => (m.supportedGenerationMethods || []).includes('generateContent'))
-    .map((m) => m.name.replace(/^models\//, ''))
-    .sort((a, b) => a.localeCompare(b));
 }
 
-async function callGemini({ contents, systemInstruction, generationConfig = {} }) {
+async function callGemini({ contents, systemInstruction, generationConfig = {}, action = 'Requête API' }) {
   const apiKey = getApiKey();
   if (!apiKey) {
+    addApiLog({ action, model: getModel(), status: 'NO_KEY', duration_ms: 0, details: 'Clé API Gemini manquante.' });
     throw new Error('Clé API Gemini manquante. Ajoute-la dans l’onglet Paramètres.');
   }
   const model = getModel();
@@ -52,20 +104,38 @@ async function callGemini({ contents, systemInstruction, generationConfig = {} }
     body.systemInstruction = { parts: [{ text: systemInstruction }] };
   }
 
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body)
-  });
+  const start = performance.now();
+  try {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    });
+    const duration_ms = Math.round(performance.now() - start);
 
-  if (!res.ok) {
-    const errText = await res.text();
-    throw new Error(`Erreur API Gemini (${res.status}) : ${errText.slice(0, 200)}`);
+    if (!res.ok) {
+      const errText = await res.text();
+      addApiLog({ action, model, status: res.status, duration_ms, details: errText });
+      throw new Error(`Erreur API Gemini (${res.status}) : ${errText.slice(0, 200)}`);
+    }
+
+    const data = await res.json();
+    const text = data.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('') || '';
+    addApiLog({
+      action,
+      model,
+      status: res.status,
+      duration_ms,
+      details: `Succès (${text.length} caractères reçus)`
+    });
+    return { text, raw: data };
+  } catch (err) {
+    const duration_ms = Math.round(performance.now() - start);
+    if (!String(err.message).startsWith('Erreur API Gemini')) {
+      addApiLog({ action, model, status: 'ERROR', duration_ms, details: err.message });
+    }
+    throw err;
   }
-
-  const data = await res.json();
-  const text = data.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('') || '';
-  return { text, raw: data };
 }
 
 function parseJsonSafe(text) {
@@ -118,6 +188,7 @@ Question du joueur :
 ${question}`;
 
   const { text } = await callGemini({
+    action: 'Guide IA',
     contents: [{ role: 'user', parts: [{ text: prompt }] }],
     systemInstruction,
     generationConfig: {
@@ -131,7 +202,6 @@ ${question}`;
 
 /**
  * Analyse des notes de patch collées par l'utilisateur (sans outil googleSearch pour rester compatible avec le niveau gratuit)
- * et retourne un résumé ciblé sur les intérêts du joueur + mises à jour pour knowledge_base.
  */
 export async function analyzePatchNotes({ rawNotes, lastKnownVersion, questionsHistory, knowledgeBase }) {
   const recentTags = [...new Set(questionsHistory.flatMap((q) => q.tags || []))].slice(0, 15).join(', ') || 'collecte, craft, exploration';
@@ -168,6 +238,7 @@ Réponds STRICTEMENT en JSON valide (sans markdown autour) avec cette structure 
 }`;
 
   const { text } = await callGemini({
+    action: 'Analyse MAJ',
     contents: [{ role: 'user', parts: [{ text: prompt }] }],
     generationConfig: {
       temperature: 0.2,
@@ -197,6 +268,7 @@ Fournis une analyse structurée en français (Markdown léger) avec :
 3. **Recommandations de route** (dans quelle direction explorer en priorité pour les ressources/objectifs).`;
 
   const { text } = await callGemini({
+    action: 'Analyse Carte',
     contents: [
       {
         role: 'user',
