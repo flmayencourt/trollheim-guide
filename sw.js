@@ -1,8 +1,9 @@
-const CACHE_NAME = 'trollheim-guide-v1';
+const CACHE_NAME = 'trollheim-guide-v2';
 const ASSETS = [
   './',
   './index.html',
   './manifest.json',
+  './icons/logo.png',
   './css/styles.css',
   './js/app.js',
   './js/db.js',
