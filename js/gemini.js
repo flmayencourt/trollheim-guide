@@ -1,6 +1,6 @@
-// Client API Gemini : Chat auto-apprenant, Vérification de MAJ (Google Search Grounding), Analyse visuelle de carte
+// Client API Gemini : Chat auto-apprenant, Vérification de MAJ (Google Search Grounding), Analyse visuelle de carte, Détection dynamique des modèles
 
-const DEFAULT_MODEL = 'gemini-2.5-flash';
+const DEFAULT_MODEL = 'gemini-2.0-flash';
 
 export function getApiKey() {
   return localStorage.getItem('tg_gemini_api_key') || '';
@@ -16,6 +16,27 @@ export function getModel() {
 
 export function setModel(model) {
   localStorage.setItem('tg_gemini_model', model || DEFAULT_MODEL);
+}
+
+/**
+ * Récupère dynamiquement la liste des modèles compatibles generateContent pour la clé API renseignée
+ */
+export async function listAvailableModels(apiKeyOverride = null) {
+  const apiKey = (apiKeyOverride ?? getApiKey()).trim();
+  if (!apiKey) {
+    throw new Error('Clé API Gemini manquante.');
+  }
+  const url = `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`;
+  const res = await fetch(url);
+  if (!res.ok) {
+    const errText = await res.text();
+    throw new Error(`Impossible de lister les modèles (${res.status}) : ${errText.slice(0, 160)}`);
+  }
+  const data = await res.json();
+  return (data.models || [])
+    .filter((m) => (m.supportedGenerationMethods || []).includes('generateContent'))
+    .map((m) => m.name.replace(/^models\//, ''))
+    .sort((a, b) => a.localeCompare(b));
 }
 
 async function callGemini({ contents, systemInstruction, generationConfig = {}, tools = null }) {

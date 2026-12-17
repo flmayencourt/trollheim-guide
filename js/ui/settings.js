@@ -1,12 +1,13 @@
-// Onglet Base & Paramètres (clé API Gemini, thème, export/import JSON, lecture knowledge_base)
+// Onglet Base & Paramètres (clé API Gemini, détection dynamique des modèles, thème, export/import JSON, lecture knowledge_base)
 
 import { getKnowledgeBase, deleteKnowledge, exportDatabase, importDatabase, clearAllStores } from '../db.js';
-import { getApiKey, setApiKey, getModel, setModel } from '../gemini.js';
+import { getApiKey, setApiKey, getModel, setModel, listAvailableModels } from '../gemini.js';
 import { toggleTheme, formatDate, escapeHtml, CATEGORY_LABELS, showToast } from '../utils.js';
 
 export async function renderSettings(container) {
   const kb = await getKnowledgeBase();
   const isDark = document.documentElement.classList.contains('dark');
+  const currentModel = getModel();
 
   container.innerHTML = `
     <div class="max-w-4xl mx-auto flex flex-col gap-5 fade-in pb-6">
@@ -19,11 +20,16 @@ export async function renderSettings(container) {
               class="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-sm" />
           </div>
           <div>
-            <label class="block text-xs text-slate-500 mb-1">Modèle</label>
-            <select id="model-select" class="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-sm">
-              <option value="gemini-2.5-flash" ${getModel() === 'gemini-2.5-flash' ? 'selected' : ''}>gemini-2.5-flash</option>
-              <option value="gemini-2.5-pro" ${getModel() === 'gemini-2.5-pro' ? 'selected' : ''}>gemini-2.5-pro</option>
-            </select>
+            <label class="block text-xs text-slate-500 mb-1">Modèle actif</label>
+            <div class="flex gap-1.5">
+              <select id="model-select" class="flex-1 min-w-0 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 py-2 text-sm">
+                <option value="${escapeHtml(currentModel)}" selected>${escapeHtml(currentModel)}</option>
+              </select>
+              <button type="button" id="load-models-btn" title="Charger les modèles disponibles pour cette clé"
+                class="px-2.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs whitespace-nowrap">
+                🔄
+              </button>
+            </div>
           </div>
           <div class="md:col-span-3 flex flex-wrap items-center justify-between gap-2 pt-1">
             <button type="button" id="theme-toggle-settings"
@@ -35,6 +41,9 @@ export async function renderSettings(container) {
             </button>
           </div>
         </form>
+        <p class="text-[11px] text-slate-500 dark:text-slate-400">
+          Astuce : clique sur <strong>🔄</strong> après avoir saisi ta clé API pour charger automatiquement les modèles compatibles avec ton compte.
+        </p>
       </div>
 
       <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 shadow-sm flex flex-wrap items-center justify-between gap-3">
@@ -80,10 +89,44 @@ export async function renderSettings(container) {
     </div>
   `;
 
+  const loadBtn = container.querySelector('#load-models-btn');
+  const modelSelect = container.querySelector('#model-select');
+  const keyInput = container.querySelector('#api-key-input');
+
+  loadBtn.addEventListener('click', async () => {
+    const key = keyInput.value.trim();
+    if (!key) {
+      showToast('Saisis d’abord ta clé API Gemini.', 'error');
+      return;
+    }
+    loadBtn.disabled = true;
+    loadBtn.textContent = '...';
+    try {
+      const models = await listAvailableModels(key);
+      if (models.length === 0) {
+        showToast('Aucun modèle generateContent trouvé pour cette clé.', 'error');
+      } else {
+        const previous = modelSelect.value || currentModel;
+        modelSelect.innerHTML = models
+          .map((m) => `<option value="${escapeHtml(m)}" ${m === previous ? 'selected' : ''}>${escapeHtml(m)}</option>`)
+          .join('');
+        if (!models.includes(previous)) {
+          modelSelect.value = models.find((m) => m.includes('flash')) || models[0];
+        }
+        showToast(`${models.length} modèles chargés !`, 'success');
+      }
+    } catch (err) {
+      showToast(err.message, 'error');
+    } finally {
+      loadBtn.disabled = false;
+      loadBtn.textContent = '🔄';
+    }
+  });
+
   container.querySelector('#api-form').addEventListener('submit', (e) => {
     e.preventDefault();
-    setApiKey(container.querySelector('#api-key-input').value);
-    setModel(container.querySelector('#model-select').value);
+    setApiKey(keyInput.value);
+    setModel(modelSelect.value);
     showToast('Paramètres Gemini enregistrés !', 'success');
   });
 
